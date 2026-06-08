@@ -274,6 +274,21 @@ let
           for current behavior.
         '';
       };
+      trusted = mkOption {
+        type = types.bool;
+        default = true;
+        example = false;
+        description = ''
+          Whether to trust this tap during {command}`nix-darwin` system activation, by running
+          {command}`brew trust` on it before {command}`brew bundle [install]`.
+
+          Recent Homebrew versions enable `HOMEBREW_REQUIRE_TAP_TRUST` by default, which refuses to
+          load formulae from non-official taps that haven't been trusted (aborting activation) and
+          silently skips their casks. Set this to `true` for non-official taps you control so their
+          formulae and casks are installed during activation. Official taps are always trusted, so
+          this has no effect on them.
+        '';
+      };
 
       brewfileLine = mkInternalOption { type = types.nullOr types.str; };
     };
@@ -959,10 +974,18 @@ in
       fi
     '';
 
-    system.activationScripts.homebrew.text = mkIf cfg.enable ''
+    system.activationScripts.homebrew.text = let toTrust = map (t: t.name) (filter (t: t.trusted) cfg.taps); in mkIf cfg.enable ''
       # Homebrew Bundle
       echo >&2 "Homebrew bundle..."
       if [ -f "${cfg.prefix}/bin/brew" ]; then
+        ${optionalString (toTrust != [ ]) ''
+          PATH="${cfg.prefix}/bin:$PATH" \
+          sudo \
+            --preserve-env=PATH \
+            --user=${escapeShellArg cfg.user} \
+            --set-home \
+            ${cfg.prefix}/bin/brew trust --tap ${escapeShellArgs toTrust}
+        ''}
         PATH="${cfg.prefix}/bin:${lib.makeBinPath [ pkgs.mas ]}:$PATH" \
         sudo \
           --preserve-env=PATH \
